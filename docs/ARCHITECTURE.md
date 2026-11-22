@@ -1431,6 +1431,11 @@ same clustered intervals. So far **no improvement is demonstrated**: too few ind
     loss_hit, text). **Focus symbols** (`autopilot.focus_symbols`, `autopilot.wide_tfs`, empty = off): the focus
     symbols trade on every timeframe of `autopilot.tfs`, the other candidates only on `wide_tfs`
     (`_autopilot_entry_profiles`). `tools/fresh_start.py` backs up and wipes NEXUS's trades for a new start.
+  - **Real accounts next to the simulation** (`PaperEngine._real_view`): AutopilotSnapshot.real =
+    AutopilotRealAccount[] read from meta `broker.mt5_bridge.<id>` (written by the MT5 bridge, §20.2): account_id,
+    venue, company, login, server, kind, currency, balance, equity, margin_free, leverage, sim_balance, sim_initial,
+    diff (real balance − simulated balance), open, at, stale (snapshot older than `REAL_STALE_MS` = 60 s), error, text.
+    The UI shows it in each account box (Simple and Pro).
   - **Trading calendar** (`app.sim.calendar_log`, `PaperEngine.calendar(start, end)`,
     `GET /api/paper/autopilot/calendar?start=&end=` → AutopilotCalendar {start, end, trades: CalendarTrade[], truncated,
     note}): the closed trades of account 3 and of the small / challenge accounts whose exit falls in [start, end) (unix
@@ -2635,6 +2640,13 @@ futures: demo.binance.com → API Management), not valid on the live exchange. O
 
 ### 20.2 MetaTrader 5 of any broker (`app.broker.mt5`, `app.broker.mt5_mirror`)
 
+- **Bridge, one terminal per account** (`app.broker.mt5_bridge`, launcher `mt5-puente.bat`): when NEXUS runs elsewhere
+  on the shared PostgreSQL (e.g. a phone), this Windows PC runs one process per NEXUS account (the package talks to one
+  terminal per process), configured in `data/mt5_puente.json` (`account_id`, portable `path` of terminal64.exe,
+  expected `login`, `max_lots`; not in git). Each child reads that account's open rows of `paper_positions`
+  (`DbPaper`), reuses `Mt5MirrorService` (`BridgeMirror`: state in meta `broker.mt5_mirror.<id>`) and refuses any order
+  when another login is in that terminal; REAL accounts keep the gate below. Every 10 s it leaves a snapshot of the
+  broker account in meta `broker.mt5_bridge.<id>` (AutopilotSnapshot.real). The parent restarts a child that dies.
 - `rt.broker_mt5` = `Mt5MirrorService(MirrorService)`: the same reconcile, sent through the official `MetaTrader5`
   package (Windows only, `requirements.txt` marker `sys_platform == "win32"`) to the MT5 terminal open on this machine.
   The account is the one the user logged in to in MT5: NEXUS never stores or sends an MT5 password. Every package call

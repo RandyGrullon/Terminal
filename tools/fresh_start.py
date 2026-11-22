@@ -1,7 +1,8 @@
 """Fresh start of NEXUS automática in the database (run it with NEXUS STOPPED): first a full backup of what it removes
 to a JSON file, then removes every position / fill / pending order of its accounts (3 and the running small /
 challenge accounts), puts each account back at its initial balance, empties the vault, the decision log, the
-challenge results, the weekly summary and the daily blocks. Accounts 1 and 2, the settings, the scanner and the learned
+challenge results, the weekly summary, the daily blocks and the MT5 mirrors' state (meta broker.mt5_mirror* /
+broker.mt5_bridge.*: stop mt5-puente.bat first and close the broker's positions by hand if any are open). Accounts 1 and 2, the settings, the scanner and the learned
 models are not touched.
 
     python tools/fresh_start.py --backup-dir backend/.tmp/backups [--dry-run]
@@ -47,7 +48,8 @@ async def main(args) -> int:
             backup["tables"][t] = [{k: _jsonable(v) for k, v in dict(r).items()} for r in rows]
         rows = await conn.fetch("select * from paper_accounts")
         backup["tables"]["paper_accounts"] = [dict(r) for r in rows]
-        for r in await conn.fetch("select key, value from meta where key like 'autopilot.%' or key like 'paper.day_low.%'"):
+        for r in await conn.fetch("select key, value from meta where key like 'autopilot.%' or key like 'paper.day_low.%' "
+                                  "or key like 'broker.mt5_mirror%' or key like 'broker.mt5_bridge.%'"):
             backup["meta"][r["key"]] = r["value"]
         os.makedirs(args.backup_dir, exist_ok=True)
         path = os.path.join(args.backup_dir, f"nexus-backup-{dt.datetime.now():%Y%m%d-%H%M%S}.json")
@@ -88,6 +90,8 @@ async def main(args) -> int:
                                        "value = excluded.value", k, v)
             await conn.execute("delete from meta where key like 'paper.day_low.%' and key not in ('paper.day_low.1', "
                                "'paper.day_low.2')")
+            # the MT5 mirrors / bridge (app.broker.mt5_bridge) start over too: no memory of the old positions
+            await conn.execute("delete from meta where key like 'broker.mt5_mirror%' or key like 'broker.mt5_bridge.%'")
         for r in await conn.fetch("select id, name, balance from paper_accounts where id = any($1::bigint[]) order by id", ids):
             print(f"cuenta {r['id']} «{r['name']}»: {r['balance']:,.2f} $")
         left = await conn.fetchval("select count(*) from paper_positions where account_id = any($1::bigint[])", ids)

@@ -105,3 +105,34 @@ def test_metal_hours_follow_the_real_gold_market(runtime_factory, no_background)
             await engine.stop()
 
     asyncio.run(scenario())
+
+
+def test_snapshot_shows_the_real_broker_account_next_to_the_simulation(runtime_factory, no_background):
+    """snapshot["real"]: the MT5 bridge's snapshot (meta broker.mt5_bridge.<id>) with the simulated balance and the
+    difference; an old snapshot is marked stale."""
+    import json
+
+    async def scenario():
+        async with runtime_factory() as rt:
+            engine = pp.PaperEngine(rt)
+            await engine.start()
+            await engine.reset(10000.0, account_id=3)
+            assert (await engine.autopilot_snapshot())["real"] == []
+            snap = {"account_id": 3, "at": pp.now_ms(), "login": 123, "server": "XMGlobal-MT5 10", "kind": "demo",
+                    "company": "XM", "balance": 10012.5, "equity": 10020.0, "margin_free": 9900.0, "leverage": 1000,
+                    "blocked": None, "error": None, "stats": {"text": "1 de 1 posiciones replicadas"},
+                    "open": [{"status": "open"}]}
+            await rt.db.execute("INSERT OR REPLACE INTO meta(key, value) VALUES (?, ?)",
+                                ("broker.mt5_bridge.3", json.dumps(snap)))
+            real = (await engine.autopilot_snapshot())["real"]
+            assert len(real) == 1
+            r = real[0]
+            assert (r["account_id"], r["login"], r["balance"], r["sim_balance"], r["diff"], r["open"], r["stale"]) == (
+                3, 123, 10012.5, 10000.0, 12.5, 1, False)
+            snap["at"] = pp.now_ms() - pp.REAL_STALE_MS - 1000
+            await rt.db.execute("INSERT OR REPLACE INTO meta(key, value) VALUES (?, ?)",
+                                ("broker.mt5_bridge.3", json.dumps(snap)))
+            assert (await engine.autopilot_snapshot())["real"][0]["stale"] is True
+            await engine.stop()
+
+    asyncio.run(scenario())

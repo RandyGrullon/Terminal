@@ -164,6 +164,7 @@ PRICE_STALE_S = 20.0
 QUOTE_STALE_S = 120.0  # a hub quote older than this is not a live price (the hub also flags it `stale`)
 WARN_REPEAT_S = 900.0
 HISTORY_LIMIT = 100
+REAL_STALE_MS = 60_000  # a broker snapshot (app.broker.mt5_bridge) older than this is shown as stale
 SIGMA_ATR = 0.8  # per-bar volatility ≈ 0.8 ATR (the engine's own fallback for its sigma)
 # Engine warnings about NEXUS's own simulated trade (its EV, its stop, its bar count): not about this position.
 ENGINE_TRADE_WARNINGS = {"EARLY_EXIT", "WATCH_EXIT", "NEAR_SL", "TIME_STOP"}
@@ -3767,6 +3768,7 @@ class PaperEngine:
             "twin": await self._twin_view(),
             "twins": [await self._twin_view(a) for a in self.twin_ids()],
             "plans": await self._plans_view(),
+            "real": await self._real_view(),
             "vault": self._vault_view(),
             "main_goal": V.main_goal_view(account, self._vault, self._setting("autopilot.main_target", 0.0)),
         }
@@ -4409,6 +4411,39 @@ class PaperEngine:
             if plan is not None:
                 out.append(AP.view(aid, plan, await self._daily(aid)))
         return out
+
+    async def _real_view(self) -> list[dict[str, Any]]:
+        """AutopilotRealAccount[]: the broker accounts that copy NEXUS's accounts 1:1 (app.broker.mt5_bridge, which
+        runs on the Windows PC and leaves a snapshot in meta `broker.mt5_bridge.<id>`), next to the simulation."""
+        try:
+            rows = await self.rt.db.fetchall("SELECT key, value FROM meta WHERE key LIKE 'broker.mt5_bridge.%'")
+        except Exception:
+            return []
+        out = []
+        for r in rows:
+            snap = json_loads(r["value"], None)
+            if not isinstance(snap, dict) or not isinstance(snap.get("account_id"), int):
+                continue
+            aid = snap["account_id"]
+            acc = await self.rt.db.fetchone("SELECT balance, initial_balance FROM paper_accounts WHERE id=?", (aid,))
+            if acc is None:
+                continue
+            at = int(safe_float(snap.get("at")) or 0)
+            balance, equity = safe_float(snap.get("balance")), safe_float(snap.get("equity"))
+            sim = float(acc["balance"])
+            stats = snap.get("stats") if isinstance(snap.get("stats"), dict) else {}
+            out.append({
+                "account_id": aid, "venue": "MetaTrader 5", "company": snap.get("company"),
+                "login": snap.get("login"), "server": snap.get("server"), "kind": snap.get("kind"),
+                "currency": snap.get("currency") or "USD", "balance": balance, "equity": equity,
+                "margin_free": safe_float(snap.get("margin_free")), "leverage": snap.get("leverage"),
+                "sim_balance": round(sim, 2), "sim_initial": float(acc["initial_balance"]),
+                "diff": round(balance - sim, 2) if balance is not None else None,
+                "open": sum(1 for e in snap.get("open") or [] if isinstance(e, dict) and e.get("status") == "open"),
+                "at": at, "stale": now_ms() - at > REAL_STALE_MS,
+                "error": snap.get("blocked") or snap.get("error"), "text": stats.get("text"),
+            })
+        return sorted(out, key=lambda x: (x["account_id"] != AUTOPILOT_ACCOUNT, -(x["sim_initial"] or 0)))
 
     async def calendar(self, start: Any = None, end: Any = None) -> dict[str, Any]:
         """AutopilotCalendar: the closed trades of NEXUS automática's accounts (3, the small and the challenge accounts)

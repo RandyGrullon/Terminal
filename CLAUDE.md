@@ -128,7 +128,7 @@ pruebas), arranca `tools/pg_start.py` con una carpeta nueva.
     futuros, peticiones firmadas; `mirror.py` reconciliación cada 15 s, diferencias de precio con la simulación y base
     de los espejos; `binance_mirror.py` cripto al contado y perpetuos; `mt5.py` + `mt5_mirror.py` la cuenta abierta en
     MetaTrader 5 de cualquier bróker (solo Windows; una cuenta real solo con `broker.mt5_allow_real` y su número en
-    `broker.mt5_real_login`, que pone el dueño a mano); `common.py` `BrokerError`; `commands.py` comando
+    `broker.mt5_real_login`, que pone el dueño a mano); `mt5_bridge.py` puente en la PC que copia cada cuenta NEXUS en su propio MT5 portable (`mt5-puente.bat`, `data/mt5_puente.json`; saldo real en `snapshot.real`); `common.py` `BrokerError`; `commands.py` comando
     `espejo` / `espejo binance` / `espejo mt5`); apagados por defecto.
   - `api/`: routers REST.
 - `frontend/src/`: `api/` (`client.ts`, `ws.ts`, `types.ts` = tipos canónicos; `types-*.ts` = tipos de cada módulo

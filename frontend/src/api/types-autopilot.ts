@@ -184,6 +184,7 @@ export interface AutopilotSnapshot {
   twin: AutopilotTwin | null // the 1k account (POST /api/paper/autopilot/twin creates it), null when there is none
   twins: AutopilotTwin[] // every running small account (1k, 500, 100…), the largest first; twin = the first
   plans: AutopilotAccountPlan[] // its accounts' plans by size (empty while autopilot.account_plans is off)
+  real: AutopilotRealAccount[] // the broker accounts that copy its accounts 1:1 (app.broker.mt5_bridge on the PC)
   vault: AutopilotVault | null // the vault: the 10k account's realized excess over its initial balance
   main_goal: AutopilotMainGoal | null // the 10k account's goal (autopilot.main_target; null = none)
 }
@@ -469,6 +470,29 @@ export interface CalendarTrade {
   gate_line: string | null
   regime: string | null
   lesson: string // Spanish: why it ended as it did
+}
+
+/** A broker account (MetaTrader 5) that copies one of NEXUS's accounts 1:1, from the bridge's last snapshot. */
+export interface AutopilotRealAccount {
+  account_id: number
+  venue: string // "MetaTrader 5"
+  company: string | null
+  login: number | null
+  server: string | null
+  kind: string | null // demo / contest / real
+  currency: string
+  balance: number | null
+  equity: number | null
+  margin_free: number | null
+  leverage: number | null
+  sim_balance: number // the simulated balance of the same NEXUS account
+  sim_initial: number
+  diff: number | null // real balance − simulated balance ($)
+  open: number // positions open in the broker
+  at: number // ms of the snapshot
+  stale: boolean // no snapshot for over a minute (PC, MT5 or the bridge off)
+  error: string | null // Spanish: why it does not trade
+  text: string | null // Spanish: the mirror's stats («x de n»…)
 }
 
 /** The plan of one of NEXUS's accounts by its size (app.sim.account_plan) and where its day stands. */

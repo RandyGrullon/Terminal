@@ -8,6 +8,7 @@ import { api, errorMessage } from '../../api/client'
 import type {
   AutopilotBrake,
   AutopilotAccountPlan,
+  AutopilotRealAccount,
   AutopilotLogEntry,
   AutopilotMainGoal,
   AutopilotSnapshot,
@@ -128,6 +129,51 @@ export function normalizePlans(raw: unknown): AutopilotAccountPlan[] {
   return out
 }
 
+export function normalizeReal(raw: unknown): AutopilotRealAccount[] {
+  if (!Array.isArray(raw)) return []
+  const num = (v: unknown) => (isNum(v) ? v : null)
+  const out: AutopilotRealAccount[] = []
+  for (const x of raw) {
+    if (!x || typeof x !== 'object') continue
+    const o = x as Record<string, unknown>
+    if (!isNum(o.account_id)) continue
+    out.push({
+      account_id: o.account_id,
+      venue: isStr(o.venue) ? o.venue : 'MetaTrader 5',
+      company: isStr(o.company) ? o.company : null,
+      login: num(o.login),
+      server: isStr(o.server) ? o.server : null,
+      kind: isStr(o.kind) ? o.kind : null,
+      currency: isStr(o.currency) ? o.currency : 'USD',
+      balance: num(o.balance),
+      equity: num(o.equity),
+      margin_free: num(o.margin_free),
+      leverage: num(o.leverage),
+      sim_balance: isNum(o.sim_balance) ? o.sim_balance : 0,
+      sim_initial: isNum(o.sim_initial) ? o.sim_initial : 0,
+      diff: num(o.diff),
+      open: isNum(o.open) ? o.open : 0,
+      at: isNum(o.at) ? o.at : 0,
+      stale: o.stale === true,
+      error: isStr(o.error) && o.error ? o.error : null,
+      text: isStr(o.text) && o.text ? o.text : null,
+    })
+  }
+  return out
+}
+
+/** «Real MT5 (XM 123, demo): 1.012,50 $ · equity … · vs. simulación +12,50 $» and its warning, for an account copied
+ * 1:1 in a broker. */
+export function realLine(r: AutopilotRealAccount): { label: string; diff: string | null; warn: string | null } {
+  const who = `${r.company?.split(' ')[0] || r.venue} ${r.login ?? ''}${r.kind === 'demo' ? ', demo' : r.kind === 'real' ? ', REAL' : ''}`.trim()
+  const label = `Real MT5 (${who}): ${r.balance !== null ? fmtMoney(r.balance) : '—'}${r.equity !== null && r.equity !== r.balance ? ` · equity ${fmtMoney(r.equity)}` : ''}${r.open ? ` · ${r.open} abierta${r.open === 1 ? '' : 's'}` : ''}`
+  const diff = r.diff !== null ? `${r.diff === 0 ? 'Igual que' : `${fmtMoney(r.diff, true)} frente a`} la simulación (${fmtMoney(r.sim_balance)})` : null
+  const warn = r.stale
+    ? 'Sin datos del puente desde hace más de un minuto: ¿PC, MT5 o mt5-puente.bat apagados?'
+    : r.error
+  return { label, diff, warn }
+}
+
 /** «Hoy +12,30 $ de +150 $» and its state, for an account's day under its plan. */
 export function planLine(p: AutopilotAccountPlan): { label: string; state: 'hit' | 'loss' | 'on'; progress: number } {
   const label = `Hoy ${p.day_pnl >= 0 ? '+' : '−'}${fmtMoney(Math.abs(p.day_pnl))} de meta +${p.day_target !== null ? fmtMoney(p.day_target) : `${p.day_target_pct} %`} · riesgo ${p.risk_pct.toLocaleString('es-ES')} % por operación`
@@ -200,10 +246,11 @@ interface MiniProps {
   saved: number
   note?: string | null
   goal?: { target: number; progress: number; label: string } | null
+  real?: AutopilotRealAccount | null // its copy in a broker (MT5), when the bridge runs
 }
 
 /** One account as a compact box: its value, its change from its base, what is in play and what it saved. */
-export function AccountMini({ tone, title, equity, initial, unrealized, wins, trades, open, saved, note, goal }: MiniProps) {
+export function AccountMini({ tone, title, equity, initial, unrealized, wins, trades, open, saved, note, goal, real }: MiniProps) {
   const change = equity - initial
   return (
     <div className={`nx-acct nx-${tone}`}>
@@ -241,7 +288,19 @@ export function AccountMini({ tone, title, equity, initial, unrealized, wins, tr
         </div>
       )}
       {note && <p className="nx-acct-note">{note}</p>}
+      {real && <RealNote real={real} />}
     </div>
+  )
+}
+
+function RealNote({ real }: { real: AutopilotRealAccount }) {
+  const l = realLine(real)
+  return (
+    <p className={`nx-acct-real${l.warn ? ' warn' : ''}`}>
+      <b>{l.label}</b>
+      {l.diff && <span> · {l.diff}</span>}
+      {l.warn && <span className="nx-acct-real-warn"> · {l.warn}</span>}
+    </p>
   )
 }
 
@@ -338,6 +397,7 @@ export default function NexusAccountsPanel({
           open={snap.positions.filter((p) => !p.hold).length}
           saved={vaultOf(snap.vault, a.id)}
           note={planNote(snap.plans, a.id)}
+          real={snap.real?.find((r) => r.account_id === a.id) ?? null}
           goal={
             snap.main_goal
               ? { target: snap.main_goal.target, progress: snap.main_goal.progress_pct, label: `Reto ${fmtMoney(snap.main_goal.target)} (cuenta + vault: ${fmtMoney(snap.main_goal.total)})` }
@@ -357,6 +417,7 @@ export default function NexusAccountsPanel({
             open={twin.positions.length}
             saved={vaultOf(snap.vault, twin.id)}
             goal={twin.target !== null ? { target: twin.target, progress: twin.progress_pct ?? 0, label: `Reto ${fmtMoney(twin.target)}${twin.reached_at ? ' · ¡alcanzado!' : ''}` } : null}
+            real={snap.real?.find((r) => r.account_id === twin.id) ?? null}
             note={twin.brake.active ? `Freno activo: no abre nuevas (−${twin.brake.drawdown_pct.toFixed(1)} %)` : planNote(snap.plans, twin.id) ?? twin.mindset}
           />
         ))}

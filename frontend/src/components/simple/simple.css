@@ -392,3 +392,6 @@
 .sm-plan.loss .sm-plan-bar span { background: var(--neg); }
 .sm-plan.hit .tiny { color: var(--pos); }
 .sm-plan.loss .tiny { color: var(--neg); }
+.sm-real { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 4px 6px; border-radius: 6px; background: rgba(56, 189, 248, .08); border-left: 2px solid #38bdf8; }
+.sm-real.warn { background: rgba(245, 158, 11, .08); border-left-color: #f59e0b; }
+.sm-real-warn { color: #f59e0b; }

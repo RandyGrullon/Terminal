@@ -56,3 +56,6 @@
 .nx-goal b { color: var(--text); }
 .nx-goal-bar { height: 7px; border-radius: 999px; background: rgba(255, 255, 255, .08); overflow: hidden; }
 .nx-goal-bar span { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--tone), var(--acct-vault)); }
+.nx-acct-real { margin: 6px 0 0; padding: 4px 6px; font-size: 12px; border-radius: 6px; background: rgba(56, 189, 248, .08); border-left: 2px solid #38bdf8; }
+.nx-acct-real.warn { background: rgba(245, 158, 11, .08); border-left-color: #f59e0b; }
+.nx-acct-real-warn { color: #f59e0b; }
